@@ -19,6 +19,12 @@ aiRoutes.post(
   authorize("FARMER", "ADMIN", "AGRONOMIST"),
   geminiController.recommend
 );
+aiRoutes.post(
+  "/crop-recommendation",
+  heavyRateLimiter,
+  authorize("FARMER", "ADMIN", "AGRONOMIST", "VIEWER"),
+  geminiController.cropRecommendation
+);
 aiRoutes.get("/recommendations", geminiController.listRecommendations);
 aiRoutes.delete(
   "/recommendations/:id",

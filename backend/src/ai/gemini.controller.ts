@@ -65,6 +65,26 @@ export const geminiController = {
     }
   },
 
+  async cropRecommendation(req: Request, res: Response, next: NextFunction) {
+    try {
+      const parsed = recommendSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new AppError(
+          400,
+          parsed.error.errors.map((issue) => issue.message).join(", ")
+        );
+      }
+
+      const data = await recommendationService.cropRecommendation(
+        parsed.data.farmId,
+        req.user!
+      );
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async listRecommendations(req: Request, res: Response, next: NextFunction) {
     try {
       const farmId = req.query.farmId ? String(req.query.farmId) : undefined;

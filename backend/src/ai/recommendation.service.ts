@@ -5,6 +5,10 @@ import type { AuthUser } from "../types/auth";
 import { weatherService } from "../weather/weather.service";
 import { geminiService } from "./gemini.service";
 import { cacheService } from "../cache/cache.service";
+import {
+  buildHeuristicCropRecommendation,
+  type CropRecommendationResult,
+} from "./crop-recommendation.model";
 
 const cropRecommendationSchema = z.object({
   cropName: z.string(),
@@ -25,6 +29,20 @@ const recommendationPayloadSchema = z.object({
 
 export type CropRecommendationItem = z.infer<typeof cropRecommendationSchema>;
 export type RecommendationPayload = z.infer<typeof recommendationPayloadSchema>;
+
+const simpleCropRecommendationSchema = z.object({
+  recommendedCrops: z
+    .array(
+      z.object({
+        cropName: z.string().min(1),
+        confidence: z.coerce.number().min(0).max(100),
+        reason: z.string().min(1),
+      })
+    )
+    .min(1)
+    .max(8),
+  recommendation: z.string().min(1),
+});
 
 /** India agronomic seasons by month (1-12). */
 export function detectSeason(date = new Date()): "KHARIF" | "RABI" | "ZAID" {
@@ -105,7 +123,139 @@ async function assertFarmAccess(farmId: string, user: AuthUser) {
   return farm;
 }
 
+async function getWeatherSafe(farmId: string, user: AuthUser) {
+  try {
+    return await weatherService.getCurrent(farmId, user);
+  } catch {
+    return null;
+  }
+}
+
 export const recommendationService = {
+  /**
+   * Lightweight crop recommendation for dashboard / AI module.
+   * POST /api/v1/ai/crop-recommendation
+   */
+  async cropRecommendation(farmId: string, user: AuthUser) {
+    const farm = await prisma.farm.findUnique({
+      where: { id: farmId },
+      include: {
+        crops: {
+          select: {
+            id: true,
+            name: true,
+            season: true,
+            status: true,
+            plantingDate: true,
+            createdAt: true,
+          },
+          orderBy: { plantingDate: "desc" },
+        },
+      },
+    });
+    if (!farm) throw new AppError(404, "Farm not found");
+    if (user.role !== "ADMIN" && farm.ownerId !== user.id) {
+      throw new AppError(403, "Access denied");
+    }
+
+    const activeCrop =
+      farm.crops.find((c) => c.status === "GROWING" || c.status === "PLANTED") ??
+      farm.crops[0];
+    const season =
+      (activeCrop?.season as string | undefined) &&
+      activeCrop.season !== "OTHER" &&
+      activeCrop.season !== "PERENNIAL"
+        ? activeCrop.season
+        : detectSeason();
+
+    const previousCrops = farm.crops
+      .filter((c) => !activeCrop || c.id !== activeCrop.id)
+      .map((c) => c.name);
+
+    const weather = await getWeatherSafe(farm.id, user);
+
+    const context = {
+      location: farm.location,
+      soilType: farm.soilType,
+      areaAcres: farm.areaAcres,
+      season,
+      currentCropName: activeCrop?.name ?? null,
+      previousCrops,
+      weather: weather
+        ? {
+            temperatureC: weather.temperatureC,
+            humidity: weather.humidity,
+            rainfallMm: weather.rainfallMm,
+            condition: weather.condition,
+          }
+        : null,
+    };
+
+    let result: CropRecommendationResult | null = null;
+
+    try {
+      const prompt = `You are an expert Indian agronomist.
+Return ONLY valid JSON:
+{
+  "recommendedCrops": [
+    { "cropName": "string", "confidence": 0-100, "reason": "short practical reason" }
+  ],
+  "recommendation": "1-3 sentence overall AI explanation"
+}
+
+Rules:
+- Recommend 3 to 5 crops ranked by suitability.
+- Prefer crop rotation away from the current crop when possible.
+- Use soil, season, location, weather, and previous crop history.
+- Confidence scores must be distinct and realistic.
+
+Farm:
+- Name: ${farm.name}
+- Location: ${farm.location}
+- Soil: ${farm.soilType}
+- Area: ${farm.areaAcres} acres
+- Season: ${season}
+- Current crop: ${activeCrop?.name ?? "none"}
+- Previous crops: ${previousCrops.join(", ") || "none"}
+- Weather: temp=${weather?.temperatureC ?? "n/a"}°C humidity=${weather?.humidity ?? "n/a"}% rain=${weather?.rainfallMm ?? "n/a"}mm condition=${weather?.condition ?? "n/a"}`;
+
+      const raw = await geminiService.generateJson<unknown>(prompt);
+      const parsed = simpleCropRecommendationSchema.safeParse(raw);
+      if (parsed.success) {
+        result = {
+          recommendedCrops: parsed.data.recommendedCrops
+            .map((c) => ({
+              cropName: c.cropName,
+              confidence: Math.round(c.confidence),
+              reason: c.reason,
+            }))
+            .sort((a, b) => b.confidence - a.confidence)
+            .slice(0, 5),
+          recommendation: parsed.data.recommendation,
+        };
+      }
+    } catch {
+      // Heuristic fallback below
+    }
+
+    if (!result) {
+      result = buildHeuristicCropRecommendation(context);
+    }
+
+    return {
+      farmId: farm.id,
+      farmName: farm.name,
+      location: farm.location,
+      soilType: farm.soilType,
+      areaAcres: farm.areaAcres,
+      season,
+      currentCrop: activeCrop?.name ?? null,
+      recommendedCrops: result.recommendedCrops,
+      recommendation: result.recommendation,
+      generatedAt: new Date().toISOString(),
+    };
+  },
+
   async recommend(farmId: string, user: AuthUser) {
     const farm = await assertFarmAccess(farmId, user);
     const season = detectSeason();

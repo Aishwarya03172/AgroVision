@@ -10,7 +10,10 @@ import {
 } from "@/features/market/hooks";
 import { useSchemes } from "@/features/schemes/hooks";
 import { useDiseaseHistory } from "@/features/disease/hooks";
-import { useRecommendations } from "@/features/ai/hooks";
+import {
+  useCropRecommendation,
+  useRecommendations,
+} from "@/features/ai/hooks";
 import { useFarmHealthScore } from "@/features/predictions/hooks";
 import { buildDashboardAlerts } from "@/utils/dashboard";
 import { useEffect, useMemo } from "react";
@@ -54,6 +57,10 @@ export function useFarmerDashboard(fallbackMarketCrop = "Rice") {
   const forecast = useWeatherForecast(primaryFarmId);
   const predictions = useMarketPredictions(marketCrop, primaryFarmId);
   const healthScore = useFarmHealthScore(primaryFarmId, Boolean(primaryFarmId));
+  const cropRecommendation = useCropRecommendation(
+    primaryFarmId,
+    Boolean(primaryFarmId)
+  );
 
   const alerts = buildDashboardAlerts({
     diseases: disease.data ?? [],
@@ -91,6 +98,7 @@ export function useFarmerDashboard(fallbackMarketCrop = "Rice") {
     weather,
     forecast,
     healthScore,
+    cropRecommendation,
     primaryFarmId,
     primaryFarm,
     marketCrop,

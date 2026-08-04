@@ -4,6 +4,7 @@ import { ErrorState } from "@/components/ErrorState";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
   AiWidget,
+  CropRecommendationWidget,
   CropWidget,
   DashboardSkeleton,
   FarmWidget,
@@ -139,17 +140,29 @@ export function FarmerDashboardPage() {
             />
           </Suspense>
         </ErrorBoundary>
-        <AiWidget
-          recommendations={dash.recommendations.data}
-          detections={dash.disease.data}
-          isLoading={dash.recommendations.isLoading || dash.disease.isLoading}
-          isError={dash.recommendations.isError && dash.disease.isError}
-          onRetry={() => {
-            void dash.recommendations.refetch();
-            void dash.disease.refetch();
-          }}
+        <CropRecommendationWidget
+          data={dash.cropRecommendation.data}
+          farmName={
+            dash.primaryFarm?.name ?? dash.cropRecommendation.data?.farmName
+          }
+          isLoading={
+            Boolean(dash.primaryFarmId) && dash.cropRecommendation.isLoading
+          }
+          isError={dash.cropRecommendation.isError}
+          onRetry={() => void dash.cropRecommendation.refetch()}
         />
       </div>
+
+      <AiWidget
+        recommendations={dash.recommendations.data}
+        detections={dash.disease.data}
+        isLoading={dash.recommendations.isLoading || dash.disease.isLoading}
+        isError={dash.recommendations.isError && dash.disease.isError}
+        onRetry={() => {
+          void dash.recommendations.refetch();
+          void dash.disease.refetch();
+        }}
+      />
 
       <div className="grid gap-4 xl:grid-cols-3">
         <div className="xl:col-span-1">

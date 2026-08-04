@@ -10,6 +10,16 @@ export function useRecommendations(farmId?: string) {
   });
 }
 
+export function useCropRecommendation(farmId?: string, enabled = true) {
+  return useQuery({
+    queryKey: aiKeys.cropRecommendation(farmId),
+    queryFn: async () =>
+      (await aiApi.cropRecommendation(farmId!)).data.data,
+    enabled: Boolean(farmId) && enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
 export function invalidateAiQueries(
   queryClient: ReturnType<typeof useQueryClient>
 ) {
