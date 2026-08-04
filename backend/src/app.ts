@@ -10,7 +10,11 @@ import { errorHandler } from "./middleware/error-handler";
 import { notFoundHandler } from "./middleware/not-found";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { globalRateLimiter } from "./middleware/rate-limit";
-import { healthHandler, readyHandler } from "./controllers/health.controller";
+import {
+  healthHandler,
+  productionHealthHandler,
+  readyHandler,
+} from "./controllers/health.controller";
 import { routes } from "./routes";
 import { logger } from "./utils/logger";
 import { setupSwagger } from "./docs/swagger";
@@ -92,6 +96,9 @@ export function createApp() {
       fallthrough: true,
     })
   );
+
+  // Root production health check — registered before rate limiting.
+  app.get("/health", productionHealthHandler);
 
   app.use(globalRateLimiter);
 

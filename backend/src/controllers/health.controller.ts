@@ -59,6 +59,16 @@ function processStats() {
   };
 }
 
+/** Production liveness at GET /health — lightweight, no dependency checks. */
+export async function productionHealthHandler(_req: Request, res: Response) {
+  res.json({
+    success: true,
+    service: "agrovision-api",
+    environment: env.NODE_ENV,
+    timestamp: new Date().toISOString(),
+  });
+}
+
 /** Liveness — process is up (does not require deps). */
 export async function healthHandler(_req: Request, res: Response) {
   res.json({

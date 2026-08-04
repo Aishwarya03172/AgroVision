@@ -10,6 +10,17 @@ describe("health & ready", () => {
     app = createApp();
   });
 
+  it("GET /health returns production health payload", async () => {
+    const res = await request(app).get("/health");
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.service).toBe("agrovision-api");
+    expect(res.body.environment).toBe("test");
+    expect(typeof res.body.timestamp).toBe("string");
+    expect(() => new Date(res.body.timestamp)).not.toThrow();
+    expect(Number.isNaN(Date.parse(res.body.timestamp))).toBe(false);
+  });
+
   it("GET /api/health returns liveness payload", async () => {
     const res = await request(app).get("/api/health");
     expect(res.status).toBe(200);
