@@ -56,3 +56,6 @@ test-results/
 # Misc
 .turbo/
 .vercel/
+
+# CI requires GitHub token with workflow scope to push
+.github/workflows/
