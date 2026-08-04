@@ -9,4 +9,5 @@ export { CropWidget } from "./CropWidget";
 export { AiWidget } from "./AiWidget";
 export { NotificationWidget } from "./NotificationWidget";
 export { SchemesWidget } from "./SchemesWidget";
+export { HealthScoreWidget } from "./HealthScoreWidget";
 /** MarketWidget & AnalyticsWidget are lazy-loaded — import from their files, not this barrel. */

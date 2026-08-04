@@ -36,12 +36,17 @@ export type MarketForecastPrediction = {
 export type FarmHealthScore = {
   farmId: string;
   farmName: string;
-  overallScore: number;
+  /** Preferred overall score field */
+  farmScore: number;
+  /** Alias kept for older clients / AI page */
+  overallScore?: number;
   yieldScore: number;
   diseaseScore: number;
   weatherScore: number;
   marketScore: number;
-  recommendations: string[];
+  statusScore?: number;
+  recommendation: string;
+  recommendations?: string[];
   generatedAt: string;
 };
 

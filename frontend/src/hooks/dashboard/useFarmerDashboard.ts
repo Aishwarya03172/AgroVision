@@ -11,10 +11,11 @@ import {
 import { useSchemes } from "@/features/schemes/hooks";
 import { useDiseaseHistory } from "@/features/disease/hooks";
 import { useRecommendations } from "@/features/ai/hooks";
+import { useFarmHealthScore } from "@/features/predictions/hooks";
 import { buildDashboardAlerts } from "@/utils/dashboard";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
-export function useFarmerDashboard(marketCrop = "Wheat") {
+export function useFarmerDashboard(fallbackMarketCrop = "Rice") {
   const prefetchFarms = usePrefetchFarms();
 
   // Warm farms cache as soon as dashboard mounts (also used by weather).
@@ -30,16 +31,29 @@ export function useFarmerDashboard(marketCrop = "Wheat") {
   const disease = useDiseaseHistory();
   const recommendations = useRecommendations();
   const schemes = useSchemes({ page: 1, pageSize: 6 });
-  const marketPrices = useMarketPrices(marketCrop);
-  const marketHistory = useMarketHistory(marketCrop);
 
   // Prefer a farm with coordinates so weather resolves to OpenWeather.
-  const primaryFarmId =
-    farms.data?.find((f) => f.latitude != null && f.longitude != null)?.id ??
-    farms.data?.[0]?.id;
+  const primaryFarm =
+    farms.data?.find((f) => f.latitude != null && f.longitude != null) ??
+    farms.data?.[0];
+  const primaryFarmId = primaryFarm?.id;
+
+  const marketCrop = useMemo(() => {
+    const farmCrops =
+      crops.data?.filter((c) => !primaryFarmId || c.farmId === primaryFarmId) ??
+      [];
+    const active =
+      farmCrops.find((c) => c.status === "GROWING" || c.status === "PLANTED") ??
+      farmCrops[0];
+    return active?.name ?? fallbackMarketCrop;
+  }, [crops.data, primaryFarmId, fallbackMarketCrop]);
+
+  const marketPrices = useMarketPrices(marketCrop);
+  const marketHistory = useMarketHistory(marketCrop);
   const weather = useCurrentWeather(primaryFarmId);
   const forecast = useWeatherForecast(primaryFarmId);
   const predictions = useMarketPredictions(marketCrop, primaryFarmId);
+  const healthScore = useFarmHealthScore(primaryFarmId, Boolean(primaryFarmId));
 
   const alerts = buildDashboardAlerts({
     diseases: disease.data ?? [],
@@ -76,7 +90,10 @@ export function useFarmerDashboard(marketCrop = "Wheat") {
     predictions,
     weather,
     forecast,
+    healthScore,
     primaryFarmId,
+    primaryFarm,
+    marketCrop,
     alerts,
     isBootstrapping,
     hardError,

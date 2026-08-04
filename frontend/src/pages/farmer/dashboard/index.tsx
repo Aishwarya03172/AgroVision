@@ -7,6 +7,7 @@ import {
   CropWidget,
   DashboardSkeleton,
   FarmWidget,
+  HealthScoreWidget,
   NotificationWidget,
   SchemesWidget,
   SummaryCards,
@@ -32,7 +33,7 @@ function ChartFallback() {
 
 export function FarmerDashboardPage() {
   const { user } = useAuth();
-  const dash = useFarmerDashboard("Wheat");
+  const dash = useFarmerDashboard("Rice");
 
   if (dash.isBootstrapping) {
     return (
@@ -78,7 +79,7 @@ export function FarmerDashboardPage() {
           <WeatherWidget
             weather={dash.weather.data}
             forecast={dash.forecast.data}
-            farmName={dash.farms.data?.[0]?.name}
+            farmName={dash.primaryFarm?.name ?? dash.farms.data?.[0]?.name}
             isLoading={Boolean(dash.primaryFarmId) && dash.weather.isLoading}
             isError={dash.weather.isError}
             onRetry={() => {
@@ -87,8 +88,16 @@ export function FarmerDashboardPage() {
             }}
           />
         </div>
-        <NotificationWidget alerts={dash.alerts} />
+        <HealthScoreWidget
+          health={dash.healthScore.data}
+          farmName={dash.primaryFarm?.name ?? dash.healthScore.data?.farmName}
+          isLoading={Boolean(dash.primaryFarmId) && dash.healthScore.isLoading}
+          isError={dash.healthScore.isError}
+          onRetry={() => void dash.healthScore.refetch()}
+        />
       </div>
+
+      <NotificationWidget alerts={dash.alerts} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <FarmWidget

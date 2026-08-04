@@ -5,6 +5,7 @@ import type { AuthUser } from "../types/auth";
 import { geminiService } from "../ai/gemini.service";
 import { weatherService } from "../weather/weather.service";
 import { marketService } from "../market/market.service";
+import { computeFarmHealthScore } from "./farm-health-score";
 
 const farmCropBodySchema = z.object({
   farmId: z.string().min(1, "farmId is required"),
@@ -317,6 +318,8 @@ Weather: temp=${weather?.temperatureC ?? "n/a"} humidity=${weather?.humidity ?? 
     const activeCrops = farm.crops.filter(
       (c) => c.status === "PLANTED" || c.status === "GROWING"
     );
+    const primaryCrop = activeCrops[0] ?? farm.crops[0];
+
     const recentDiseases = await prisma.diseaseDetection.count({
       where: {
         farmId: farm.id,
@@ -324,75 +327,80 @@ Weather: temp=${weather?.temperatureC ?? "n/a"} humidity=${weather?.humidity ?? 
       },
     });
 
-    let weatherScore = 55;
-    if (weather) {
-      weatherScore = 70;
-      if (weather.temperatureC >= 15 && weather.temperatureC <= 35) weatherScore += 10;
-      if (weather.humidity >= 40 && weather.humidity <= 75) weatherScore += 10;
-      if (weather.rainfallMm > 40) weatherScore -= 15;
-      if (/storm|extreme/i.test(weather.condition)) weatherScore -= 10;
-    }
-    weatherScore = clamp(weatherScore);
+    // Fast heuristic predictors (same models as yield/disease fallbacks — no Gemini).
+    const yieldHeuristic = primaryCrop
+      ? heuristicYield({
+          areaAcres: farm.areaAcres,
+          cropName: primaryCrop.name,
+          soilType: farm.soilType,
+          humidity: weather?.humidity,
+          rainfallMm: weather?.rainfallMm,
+          temperatureC: weather?.temperatureC,
+        })
+      : null;
+    const diseaseHeuristic = primaryCrop
+      ? heuristicDiseaseRisk({
+          cropName: primaryCrop.name,
+          humidity: weather?.humidity,
+          rainfallMm: weather?.rainfallMm,
+          condition: weather?.condition,
+        })
+      : null;
 
-    const diseaseScore = clamp(95 - recentDiseases * 18);
-
-    let yieldScore = activeCrops.length === 0 ? 40 : 65;
-    if (farm.soilType === "ALLUVIAL" || farm.soilType === "LOAMY") yieldScore += 15;
-    if (farm.areaAcres > 0) yieldScore += 5;
-    yieldScore = clamp(yieldScore);
-
-    let marketScore = 60;
-    const primaryCrop = activeCrops[0] ?? farm.crops[0];
+    let marketTrend: "UP" | "DOWN" | "FLAT" | null = null;
+    let marketChangePct = 0;
     if (primaryCrop) {
       try {
         const history = await marketService.getHistory({
           cropName: primaryCrop.name,
           days: 30,
         });
-        if (history.trend === "UP") marketScore = 80;
-        else if (history.trend === "DOWN") marketScore = 45;
-        else marketScore = 65;
-        marketScore = clamp(marketScore + Math.min(10, Math.abs(history.changePct)));
+        const trend = String(history.trend ?? "").toUpperCase();
+        marketTrend =
+          trend === "UP" || trend === "DOWN" || trend === "FLAT"
+            ? trend
+            : null;
+        marketChangePct = history.changePct ?? 0;
       } catch {
-        marketScore = 55;
+        marketTrend = null;
       }
     }
 
-    const overallScore = clamp(
-      yieldScore * 0.3 +
-        diseaseScore * 0.25 +
-        weatherScore * 0.25 +
-        marketScore * 0.2
-    );
-
-    const recommendations: string[] = [];
-    if (activeCrops.length === 0) {
-      recommendations.push("Register an active crop to improve yield and market scoring.");
-    }
-    if (diseaseScore < 70) {
-      recommendations.push("Recent disease detections — increase scouting and preventive sprays.");
-    }
-    if (weatherScore < 60) {
-      recommendations.push("Weather stress detected — adjust irrigation and protect young plants.");
-    }
-    if (marketScore < 55 && primaryCrop) {
-      recommendations.push(
-        `Market trend for ${primaryCrop.name} is weak — consider holding or staggered sales.`
-      );
-    }
-    if (recommendations.length === 0) {
-      recommendations.push("Farm conditions look stable — keep routine monitoring and soil health practices.");
-    }
+    const scored = computeFarmHealthScore({
+      soilType: farm.soilType,
+      areaAcres: farm.areaAcres,
+      activeCropCount: activeCrops.length,
+      totalCropCount: farm.crops.length,
+      irrigationCount: farm._count.irrigations,
+      recentDiseaseCount: recentDiseases,
+      cropStatuses: farm.crops.map((c) => c.status),
+      weather: weather
+        ? {
+            temperatureC: weather.temperatureC,
+            humidity: weather.humidity,
+            rainfallMm: weather.rainfallMm,
+            condition: weather.condition,
+          }
+        : null,
+      yieldConfidence: yieldHeuristic?.confidence ?? null,
+      diseaseSeverity: diseaseHeuristic?.severity ?? null,
+      marketTrend,
+      marketChangePct,
+      primaryCropName: primaryCrop?.name,
+    });
 
     return {
       farmId: farm.id,
       farmName: farm.name,
-      overallScore,
-      yieldScore,
-      diseaseScore,
-      weatherScore,
-      marketScore,
-      recommendations,
+      farmScore: scored.farmScore,
+      overallScore: scored.farmScore,
+      yieldScore: scored.yieldScore,
+      diseaseScore: scored.diseaseScore,
+      weatherScore: scored.weatherScore,
+      marketScore: scored.marketScore,
+      statusScore: scored.statusScore,
+      recommendation: scored.recommendation,
+      recommendations: scored.recommendations,
       generatedAt: new Date().toISOString(),
     };
   },

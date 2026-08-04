@@ -587,10 +587,13 @@ function HealthSection({ farmId }: { farmId: string }) {
           <div className="space-y-4">
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 text-center dark:border-slate-800 dark:bg-slate-800/50">
               <p className="text-xs uppercase tracking-wide text-slate-500">
-                Overall score
+                Overall farm score
               </p>
               <p className="mt-1 text-4xl font-bold text-slate-900 dark:text-white">
-                {formatNumber(health.data.overallScore, 0)}
+                {formatNumber(
+                  health.data.farmScore ?? health.data.overallScore ?? 0,
+                  0
+                )}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -601,13 +604,20 @@ function HealthSection({ farmId }: { farmId: string }) {
             </div>
             <div>
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Recommendations
+                AI recommendation
               </p>
-              <ul className="list-disc space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
-                {health.data.recommendations.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                {health.data.recommendation ??
+                  health.data.recommendations?.[0] ??
+                  "No recommendation available."}
+              </p>
+              {(health.data.recommendations?.length ?? 0) > 1 ? (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
+                  {health.data.recommendations!.slice(1).map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
           </div>
         )}

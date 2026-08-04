@@ -136,8 +136,8 @@ async function main() {
       location: "Visakhapatnam",
       latitude: 17.6868,
       longitude: 83.2185,
-      areaAcres: 12.85,
-      soilType: SoilType.ALLUVIAL,
+      areaAcres: 5,
+      soilType: SoilType.LOAMY,
     },
     create: {
       id: "seed-farm-001",
@@ -145,24 +145,36 @@ async function main() {
       location: "Visakhapatnam",
       latitude: 17.6868,
       longitude: 83.2185,
-      areaAcres: 12.85,
-      soilType: SoilType.ALLUVIAL,
+      areaAcres: 5,
+      soilType: SoilType.LOAMY,
       ownerId: farmer.id,
     },
   });
 
   const existingCrop = await prisma.crop.findFirst({
-    where: { farmId: farm.id, name: "Wheat" },
+    where: { farmId: farm.id },
+    orderBy: { createdAt: "asc" },
   });
 
-  if (!existingCrop) {
+  if (existingCrop) {
+    await prisma.crop.update({
+      where: { id: existingCrop.id },
+      data: {
+        name: "Rice",
+        season: CropSeason.KHARIF,
+        plantingDate: new Date("2026-06-15"),
+        expectedHarvestDate: new Date("2026-11-15"),
+        status: CropStatus.GROWING,
+      },
+    });
+  } else {
     await prisma.crop.create({
       data: {
         farmId: farm.id,
-        name: "Wheat",
-        season: CropSeason.RABI,
-        plantingDate: new Date("2025-11-15"),
-        expectedHarvestDate: new Date("2026-04-01"),
+        name: "Rice",
+        season: CropSeason.KHARIF,
+        plantingDate: new Date("2026-06-15"),
+        expectedHarvestDate: new Date("2026-11-15"),
         status: CropStatus.GROWING,
       },
     });
