@@ -10,6 +10,7 @@ import {
   useWeatherForecast,
 } from "@/features/weather/hooks";
 import { selectClassName } from "@/lib/selectClassName";
+import { formatWeatherSource } from "@/lib/weatherSource";
 import { formatNumber } from "@/utils/dashboard";
 
 export function WeatherPage() {
@@ -122,8 +123,8 @@ export function WeatherPage() {
               </CardTitle>
               <p className="text-xs text-slate-500">
                 Updated {new Date(weatherQuery.data.recordedAt).toLocaleString()}
-                {weatherQuery.data.source
-                  ? ` · ${weatherQuery.data.source}`
+                {formatWeatherSource(weatherQuery.data.source)
+                  ? ` · ${formatWeatherSource(weatherQuery.data.source)}`
                   : ""}
               </p>
             </CardHeader>

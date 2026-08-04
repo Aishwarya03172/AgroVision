@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { WidgetCard } from "@/components/dashboard/WidgetCard";
 import { ErrorState } from "@/components/ErrorState";
 import { Skeleton } from "@/components/dashboard/DashboardSkeleton";
+import { formatWeatherSource } from "@/lib/weatherSource";
 import { formatNumber } from "@/utils/dashboard";
 import type { CurrentWeather, ForecastDay } from "@/types/dashboard";
 
@@ -63,12 +64,9 @@ export function WeatherWidget({
                   ? ` · feels ${formatNumber(weather.feelsLikeC, 1)}°C`
                   : ""}
               </p>
-              {weather.source ? (
+              {formatWeatherSource(weather.source) ? (
                 <p className="mt-1 text-[11px] text-slate-500">
-                  {weather.source === "openweather" ||
-                  weather.source.startsWith("openweather")
-                    ? "source: openweather"
-                    : `Data source: ${weather.source}`}
+                  {formatWeatherSource(weather.source)}
                 </p>
               ) : null}
             </div>

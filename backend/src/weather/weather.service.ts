@@ -87,9 +87,15 @@ function weatherApiConfigured() {
   return Boolean(env.WEATHER_API_KEY?.trim());
 }
 
+/** Only freshly fetched OpenWeather responses are treated as live cache hits. */
 function isLiveWeatherSource(source?: string | null) {
+  return source === "openweather";
+}
+
+function isEstimateSource(source?: string | null) {
   if (!source) return false;
-  return source === "openweather" || source.startsWith("openweather");
+  const s = source.toLowerCase();
+  return s.includes("estimate") || s.includes("fallback") || s.includes("climate");
 }
 
 async function assertFarmAccess(farmId: string, user: AuthUser) {
@@ -252,15 +258,11 @@ async function getCachedLiveCurrent(
   const cached = await readCache<CurrentWeather>(key);
   if (!cached) return null;
 
-  if (isLiveWeatherSource(cached.source)) {
-    return cached;
-  }
-
-  // Stale fallback from when OpenWeather was down — retry live when key exists.
-  if (weatherApiConfigured()) {
+  // Never serve AI climate estimate / non-live entries from cache.
+  if (!isLiveWeatherSource(cached.source) || isEstimateSource(cached.source)) {
     logger.info(
       { key, source: cached.source },
-      "Ignoring stale fallback weather cache; retrying OpenWeather"
+      "Dropping stale non-live weather cache; re-resolving source"
     );
     await dropCacheKey(key);
     return null;
@@ -275,7 +277,7 @@ async function getCachedLiveForecast(
   const cached = await readCache<ForecastCacheEntry | ForecastDay[]>(key);
   if (!cached) return null;
 
-  // Backward compatible: bare array was treated as live.
+  // Backward compatible: bare array was previously treated as live OpenWeather.
   if (Array.isArray(cached)) {
     return cached;
   }
@@ -284,16 +286,12 @@ async function getCachedLiveForecast(
     return cached.days;
   }
 
-  if (weatherApiConfigured()) {
-    logger.info(
-      { key, source: cached.source },
-      "Ignoring stale fallback forecast cache; retrying OpenWeather"
-    );
-    await dropCacheKey(key);
-    return null;
-  }
-
-  return cached.days;
+  logger.info(
+    { key, source: cached.source },
+    "Dropping stale fallback forecast cache; re-resolving source"
+  );
+  await dropCacheKey(key);
+  return null;
 }
 
 async function latestStoredOpenWeather(
@@ -303,15 +301,34 @@ async function latestStoredOpenWeather(
   latitude: number,
   longitude: number
 ): Promise<CurrentWeather | null> {
-  const row = await prisma.weatherRecord.findFirst({
+  // Prefer current observations; never select AI climate estimate rows.
+  let row = await prisma.weatherRecord.findFirst({
     where: {
       farmId,
-      source: { startsWith: "openweather" },
-      NOT: { source: "openweather-forecast" },
+      source: "openweather",
     },
     orderBy: { recordedAt: "desc" },
   });
+
+  // If no current observation, reuse today's OpenWeather forecast aggregate.
+  if (!row) {
+    const todayStart = new Date();
+    todayStart.setUTCHours(0, 0, 0, 0);
+    const todayEnd = new Date(todayStart);
+    todayEnd.setUTCDate(todayEnd.getUTCDate() + 1);
+
+    row = await prisma.weatherRecord.findFirst({
+      where: {
+        farmId,
+        source: "openweather-forecast",
+        recordedAt: { gte: todayStart, lt: todayEnd },
+      },
+      orderBy: { recordedAt: "desc" },
+    });
+  }
+
   if (!row) return null;
+
   return {
     farmId,
     farmName,
@@ -328,18 +345,29 @@ async function latestStoredOpenWeather(
     condition: row.condition,
     icon: row.icon,
     pressureHpa: row.pressureHpa,
-    source: "openweather-cached",
+    // OpenWeather-originated stored data — keep source as openweather for clients.
+    source: "openweather",
   };
 }
 
 export const weatherService = {
-  async getCurrent(farmId: string, user: AuthUser): Promise<CurrentWeather> {
+  async getCurrent(
+    farmId: string,
+    user: AuthUser,
+    options?: { refresh?: boolean }
+  ): Promise<CurrentWeather> {
     const farm = await assertFarmAccess(farmId, user);
     const coords = resolveFarmCoordinates(farm);
     const cacheKey = CACHE_KEYS.weatherCurrent(farmId);
 
-    const cached = await getCachedLiveCurrent(cacheKey);
-    if (cached) return cached;
+    if (options?.refresh) {
+      await dropCacheKey(cacheKey);
+      await dropCacheKey(CACHE_KEYS.weatherForecast(farmId));
+      logger.info({ farmId }, "Forced weather cache clear for OpenWeather refresh");
+    } else {
+      const cached = await getCachedLiveCurrent(cacheKey);
+      if (cached) return cached;
+    }
 
     try {
       const payload = await fetchOpenWeatherCurrent(
@@ -405,6 +433,7 @@ export const weatherService = {
         "OpenWeather unavailable, using fallback weather"
       );
 
+      // Prefer previously stored OpenWeather rows over AI climate estimate.
       const stored = await latestStoredOpenWeather(
         farm.id,
         farm.name,
@@ -412,29 +441,41 @@ export const weatherService = {
         coords.latitude,
         coords.longitude
       );
-      const current =
-        stored ??
-        buildFallbackCurrent({
-          farmId: farm.id,
-          farmName: farm.name,
-          location: farm.location,
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-        });
+      if (stored) {
+        await writeCache(cacheKey, stored, CACHE_TTL.WEATHER_FALLBACK);
+        return stored;
+      }
 
-      // Short TTL so a recovered API key is picked up quickly.
+      const current = buildFallbackCurrent({
+        farmId: farm.id,
+        farmName: farm.name,
+        location: farm.location,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      });
+
+      // Short TTL so estimate never sticks after OpenWeather recovers.
       await writeCache(cacheKey, current, CACHE_TTL.WEATHER_FALLBACK);
       return current;
     }
   },
 
-  async getForecast(farmId: string, user: AuthUser): Promise<ForecastDay[]> {
+  async getForecast(
+    farmId: string,
+    user: AuthUser,
+    options?: { refresh?: boolean }
+  ): Promise<ForecastDay[]> {
     const farm = await assertFarmAccess(farmId, user);
     const coords = resolveFarmCoordinates(farm);
     const cacheKey = CACHE_KEYS.weatherForecast(farmId);
 
-    const cached = await getCachedLiveForecast(cacheKey);
-    if (cached) return cached;
+    if (options?.refresh) {
+      await dropCacheKey(cacheKey);
+      await dropCacheKey(CACHE_KEYS.weatherCurrent(farmId));
+    } else {
+      const cached = await getCachedLiveForecast(cacheKey);
+      if (cached) return cached;
+    }
 
     try {
       const payload = await fetchOpenWeatherForecast(

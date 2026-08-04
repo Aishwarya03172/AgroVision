@@ -30,17 +30,15 @@ async function bootstrap() {
   // are only created when redis.status === "ready".
   await connectRedis();
 
-  // Drop stale fallback weather after restarts / API key recovery.
-  if (env.WEATHER_API_KEY?.trim()) {
-    try {
-      const { clearWeatherCaches } = await import("./weather/weather.service");
-      await clearWeatherCaches();
-    } catch (err) {
-      logger.warn(
-        { err: err instanceof Error ? err.message : err },
-        "Failed to clear weather caches at startup"
-      );
-    }
+  // Always drop weather caches on boot so AI climate estimates cannot stick.
+  try {
+    const { clearWeatherCaches } = await import("./weather/weather.service");
+    await clearWeatherCaches();
+  } catch (err) {
+    logger.warn(
+      { err: err instanceof Error ? err.message : err },
+      "Failed to clear weather caches at startup"
+    );
   }
 
   const { createApp } = await import("./app");
