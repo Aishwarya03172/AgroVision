@@ -307,23 +307,17 @@ async function latestStoredOpenWeather(
       farmId,
       source: "openweather",
     },
-    orderBy: { recordedAt: "desc" },
+    orderBy: [{ recordedAt: "desc" }, { createdAt: "desc" }],
   });
 
-  // If no current observation, reuse today's OpenWeather forecast aggregate.
+  // If no current observation, reuse the newest OpenWeather forecast aggregate.
   if (!row) {
-    const todayStart = new Date();
-    todayStart.setUTCHours(0, 0, 0, 0);
-    const todayEnd = new Date(todayStart);
-    todayEnd.setUTCDate(todayEnd.getUTCDate() + 1);
-
     row = await prisma.weatherRecord.findFirst({
       where: {
         farmId,
         source: "openweather-forecast",
-        recordedAt: { gte: todayStart, lt: todayEnd },
       },
-      orderBy: { recordedAt: "desc" },
+      orderBy: [{ recordedAt: "desc" }, { createdAt: "desc" }],
     });
   }
 

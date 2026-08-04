@@ -33,7 +33,10 @@ export function useFarmerDashboard(marketCrop = "Wheat") {
   const marketPrices = useMarketPrices(marketCrop);
   const marketHistory = useMarketHistory(marketCrop);
 
-  const primaryFarmId = farms.data?.[0]?.id;
+  // Prefer a farm with coordinates so weather resolves to OpenWeather.
+  const primaryFarmId =
+    farms.data?.find((f) => f.latitude != null && f.longitude != null)?.id ??
+    farms.data?.[0]?.id;
   const weather = useCurrentWeather(primaryFarmId);
   const forecast = useWeatherForecast(primaryFarmId);
   const predictions = useMarketPredictions(marketCrop, primaryFarmId);
