@@ -3,6 +3,7 @@ import type { CreateFarmDto, UpdateFarmDto } from "../dto/farm.dto";
 import { AppError } from "../utils/app-error";
 import type { AuthUser } from "../types/auth";
 import { cacheService } from "../cache/cache.service";
+import { resolveFarmCoordinates } from "../weather/fallback-weather.model";
 
 function ownerFilter(user: AuthUser) {
   return user.role === "ADMIN" ? {} : { ownerId: user.id };
@@ -68,12 +69,29 @@ export const farmRepository = {
   },
 
   create(data: CreateFarmDto & { ownerId: string }) {
+    const hasExplicitCoords =
+      data.latitude != null && data.longitude != null;
+    const inferred = resolveFarmCoordinates({
+      latitude: data.latitude,
+      longitude: data.longitude,
+      location: data.location,
+    });
+    // Auto-fill only for known place names — avoid forcing default Vizag coords.
+    const useInferred = !hasExplicitCoords && inferred.resolvedFrom === "location";
     return prisma.farm.create({
       data: {
         name: data.name,
         location: data.location,
-        latitude: data.latitude ?? null,
-        longitude: data.longitude ?? null,
+        latitude: hasExplicitCoords
+          ? data.latitude!
+          : useInferred
+            ? inferred.latitude
+            : null,
+        longitude: hasExplicitCoords
+          ? data.longitude!
+          : useInferred
+            ? inferred.longitude
+            : null,
         soilType: data.soilType,
         areaAcres: data.areaAcres,
         ownerId: data.ownerId,
@@ -82,13 +100,33 @@ export const farmRepository = {
   },
 
   update(id: string, data: UpdateFarmDto) {
+    const inferred =
+      data.location != null &&
+      data.latitude === undefined &&
+      data.longitude === undefined
+        ? resolveFarmCoordinates({
+            latitude: null,
+            longitude: null,
+            location: data.location,
+          })
+        : null;
+    const useInferred = inferred?.resolvedFrom === "location";
+
     return prisma.farm.update({
       where: { id },
       data: {
         ...(data.name !== undefined ? { name: data.name } : {}),
         ...(data.location !== undefined ? { location: data.location } : {}),
-        ...(data.latitude !== undefined ? { latitude: data.latitude } : {}),
-        ...(data.longitude !== undefined ? { longitude: data.longitude } : {}),
+        ...(data.latitude !== undefined
+          ? { latitude: data.latitude }
+          : useInferred
+            ? { latitude: inferred!.latitude }
+            : {}),
+        ...(data.longitude !== undefined
+          ? { longitude: data.longitude }
+          : useInferred
+            ? { longitude: inferred!.longitude }
+            : {}),
         ...(data.soilType !== undefined ? { soilType: data.soilType } : {}),
         ...(data.areaAcres !== undefined ? { areaAcres: data.areaAcres } : {}),
       },

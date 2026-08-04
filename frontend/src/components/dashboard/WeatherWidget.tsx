@@ -40,7 +40,7 @@ export function WeatherWidget({
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-24 w-full" />
         </div>
-      ) : isError ? (
+      ) : isError && !weather ? (
         <ErrorState
           title="Weather unavailable"
           message="Could not load weather for this farm."
@@ -63,6 +63,11 @@ export function WeatherWidget({
                   ? ` · feels ${formatNumber(weather.feelsLikeC, 1)}°C`
                   : ""}
               </p>
+              {weather.source && weather.source !== "openweather" ? (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Data source: {weather.source}
+                </p>
+              ) : null}
             </div>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-right text-xs text-slate-600 dark:text-slate-300">
               <span>Humidity</span>

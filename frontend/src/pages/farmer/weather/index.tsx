@@ -31,8 +31,11 @@ export function WeatherPage() {
 
   const isLoading =
     farmsQuery.isLoading ||
-    (Boolean(farmId) && (weatherQuery.isLoading || forecastQuery.isLoading));
-  const isError = weatherQuery.isError || forecastQuery.isError;
+    (Boolean(farmId) &&
+      ((weatherQuery.isLoading && !weatherQuery.data) ||
+        (forecastQuery.isLoading && !forecastQuery.data)));
+  // Only hard-fail when current weather is missing; forecast can still render empty.
+  const isError = weatherQuery.isError && !weatherQuery.data;
 
   return (
     <div className="space-y-6">

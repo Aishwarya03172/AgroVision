@@ -97,4 +97,6 @@ Leave `REDIS_URL` empty if you have no Redis; the API starts with in-memory rate
 - `DATABASE_URL`
 - `JWT_SECRET` (or `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`)
 - `CORS_ORIGIN`, `FRONTEND_URL`
-- Optional: `REDIS_URL`, `GEMINI_API_KEY`, `WEATHER_API_KEY`, `CLOUDINARY_*`, `MAIL_*`
+- Optional: `REDIS_URL`, `GEMINI_API_KEY`, `WEATHER_API_KEY`, `WEATHER_API_BASE_URL`, `CLOUDINARY_*`, `MAIL_*`
+
+`WEATHER_API_KEY` (OpenWeather) enables live weather. If unset or the provider fails, the API returns a climate estimate so the dashboard never hard-fails on weather.
