@@ -41,7 +41,8 @@ backend/prisma/*.db
 backend/prisma/*.db-journal
 
 # Uploads / temp
-backend/uploads/tmp/
+backend/uploads/
+!backend/uploads/.gitkeep
 tmp/
 temp/
 
