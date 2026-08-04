@@ -64,11 +64,9 @@ export function WeatherWidget({
                   ? ` · feels ${formatNumber(weather.feelsLikeC, 1)}°C`
                   : ""}
               </p>
-              {formatWeatherSource(weather.source) ? (
-                <p className="mt-1 text-[11px] text-slate-500">
-                  {formatWeatherSource(weather.source)}
-                </p>
-              ) : null}
+              <p className="mt-1 text-[11px] text-slate-500">
+                {formatWeatherSource(weather.source)}
+              </p>
             </div>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-right text-xs text-slate-600 dark:text-slate-300">
               <span>Humidity</span>

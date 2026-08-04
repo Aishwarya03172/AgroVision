@@ -123,9 +123,6 @@ export function WeatherPage() {
               </CardTitle>
               <p className="text-xs text-slate-500">
                 Updated {new Date(weatherQuery.data.recordedAt).toLocaleString()}
-                {formatWeatherSource(weatherQuery.data.source)
-                  ? ` · ${formatWeatherSource(weatherQuery.data.source)}`
-                  : ""}
               </p>
             </CardHeader>
             <CardContent>
@@ -139,6 +136,9 @@ export function WeatherPage() {
                     {weatherQuery.data.feelsLikeC != null
                       ? ` · feels ${formatNumber(weatherQuery.data.feelsLikeC, 1)}°C`
                       : ""}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-500">
+                    {formatWeatherSource(weatherQuery.data.source)}
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-4">

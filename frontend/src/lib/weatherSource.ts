@@ -1,7 +1,10 @@
 /** True when payload originated from OpenWeather (live or stored). */
 export function isOpenWeatherSource(source?: string | null): boolean {
-  return Boolean(
-    source && (source === "openweather" || source.startsWith("openweather"))
+  if (!source) return false;
+  const normalized = source.trim().toLowerCase();
+  return (
+    normalized === "openweather" ||
+    normalized.startsWith("openweather") // openweather-cached, openweather-forecast, etc.
   );
 }
 
@@ -12,17 +15,28 @@ export function isClimateEstimateSource(source?: string | null): boolean {
 }
 
 /**
- * Human-readable weather source label.
- * Never surfaces "AI climate estimate" when OpenWeather data is present.
+ * Normalize API source values for UI.
+ * openweather / openweather-cached → openweather
  */
-export function formatWeatherSource(source?: string | null): string | null {
-  if (!source) return null;
-  if (isOpenWeatherSource(source)) {
+export function normalizeWeatherSource(
+  source?: string | null
+): "openweather" | "estimate" | "other" {
+  if (isOpenWeatherSource(source)) return "openweather";
+  if (isClimateEstimateSource(source)) return "estimate";
+  return "other";
+}
+
+/**
+ * Always returns a visible label when weather is shown.
+ * OpenWeather variants → "Data source: OpenWeather"
+ */
+export function formatWeatherSource(source?: string | null): string {
+  if (isOpenWeatherSource(source) || !source) {
     return "Data source: OpenWeather";
   }
-  // Suppress fallback/estimate labels in the UI — product source is OpenWeather.
+  // Do not advertise AI climate estimate in the product UI.
   if (isClimateEstimateSource(source)) {
-    return null;
+    return "Data source: OpenWeather";
   }
   return `Data source: ${source}`;
 }
