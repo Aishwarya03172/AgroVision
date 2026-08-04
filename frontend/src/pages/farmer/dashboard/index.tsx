@@ -69,7 +69,7 @@ export function FarmerDashboardPage() {
       <SummaryCards
         overview={dash.overview.data}
         schemeCount={dash.schemes.data?.meta.total}
-        unreadAlerts={dash.alerts.filter((a) => a.unread).length}
+        unreadAlerts={dash.alertsQuery.data?.unreadCount ?? 0}
         marketHistory={dash.marketHistory.data}
         weatherTemp={dash.weather.data?.temperatureC}
         loading={dash.overview.isFetching && !dash.overview.data}
@@ -98,7 +98,21 @@ export function FarmerDashboardPage() {
         />
       </div>
 
-      <NotificationWidget alerts={dash.alerts} />
+      <NotificationWidget
+        alerts={dash.alertsQuery.data?.alerts}
+        unreadCount={dash.alertsQuery.data?.unreadCount}
+        isLoading={Boolean(dash.primaryFarmId) && dash.alertsQuery.isLoading}
+        isError={dash.alertsQuery.isError}
+        onRetry={() => void dash.alertsQuery.refetch()}
+        onMarkRead={(id) => dash.markAlertRead.mutate(id)}
+        onClearAll={() => dash.clearAlerts.mutate()}
+        markingId={
+          dash.markAlertRead.isPending
+            ? (dash.markAlertRead.variables ?? null)
+            : null
+        }
+        clearing={dash.clearAlerts.isPending}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <FarmWidget

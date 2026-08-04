@@ -10,6 +10,7 @@ import { analyticsRoutes } from "./analytics.routes";
 import { irrigationRoutes } from "./irrigation.routes";
 import { aiRoutes } from "./ai.routes";
 import { predictionRoutes } from "./prediction.routes";
+import { alertRoutes } from "../alerts/alert.routes";
 
 export const routes = Router();
 
@@ -25,3 +26,4 @@ routes.use("/analytics", analyticsRoutes);
 routes.use("/irrigation", irrigationRoutes);
 routes.use("/ai", aiRoutes);
 routes.use("/predictions", predictionRoutes);
+routes.use("/alerts", alertRoutes);

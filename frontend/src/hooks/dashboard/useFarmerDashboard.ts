@@ -15,7 +15,11 @@ import {
   useRecommendations,
 } from "@/features/ai/hooks";
 import { useFarmHealthScore } from "@/features/predictions/hooks";
-import { buildDashboardAlerts } from "@/utils/dashboard";
+import {
+  useAlerts,
+  useClearAlerts,
+  useMarkAlertRead,
+} from "@/features/alerts/hooks";
 import { useEffect, useMemo } from "react";
 
 export function useFarmerDashboard(fallbackMarketCrop = "Rice") {
@@ -61,12 +65,9 @@ export function useFarmerDashboard(fallbackMarketCrop = "Rice") {
     primaryFarmId,
     Boolean(primaryFarmId)
   );
-
-  const alerts = buildDashboardAlerts({
-    diseases: disease.data ?? [],
-    irrigation: irrigation.data,
-    predictions: predictions.data,
-  });
+  const alertsQuery = useAlerts(primaryFarmId, Boolean(primaryFarmId));
+  const markAlertRead = useMarkAlertRead(primaryFarmId);
+  const clearAlerts = useClearAlerts(primaryFarmId);
 
   const isBootstrapping =
     overview.isLoading ||
@@ -102,7 +103,9 @@ export function useFarmerDashboard(fallbackMarketCrop = "Rice") {
     primaryFarmId,
     primaryFarm,
     marketCrop,
-    alerts,
+    alertsQuery,
+    markAlertRead,
+    clearAlerts,
     isBootstrapping,
     hardError,
   };
