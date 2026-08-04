@@ -61,8 +61,11 @@ export function MarketPage() {
     historyQuery.isLoading ||
     predictionsQuery.isLoading;
 
+  // Predictions now always return a fallback forecast — only hard-fail if all feeds error.
   const hardError =
-    pricesQuery.isError && historyQuery.isError && predictionsQuery.isError;
+    pricesQuery.isError &&
+    historyQuery.isError &&
+    predictionsQuery.isError;
 
   const advice = predictionsQuery.data?.advice;
   const history = historyQuery.data;
@@ -159,10 +162,16 @@ export function MarketPage() {
               label="Trend"
               value={
                 history
-                  ? `${history.trend} ${history.changePct >= 0 ? "+" : ""}${history.changePct.toFixed(1)}%`
+                  ? `${history.trend === "FLAT" ? "Stable" : history.trend} ${history.changePct >= 0 ? "+" : ""}${history.changePct.toFixed(1)}%`
                   : "—"
               }
-              badge={<Badge tone={trendTone}>{history?.trend ?? "—"}</Badge>}
+              badge={
+                <Badge tone={trendTone}>
+                  {history?.trend === "FLAT"
+                    ? "Stable"
+                    : (history?.trend ?? "—")}
+                </Badge>
+              }
             />
             <Stat
               label="Avg price"
@@ -185,10 +194,15 @@ export function MarketPage() {
               <CardHeader>
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <CardTitle>Recommendation</CardTitle>
+                    <CardTitle>Market Forecast</CardTitle>
                     <p className="mt-1 text-xs text-slate-500">
-                      {predictionsQuery.data?.season} ·{" "}
-                      {predictionsQuery.data?.source}
+                      {predictionsQuery.data?.season}
+                      {predictionsQuery.data?.forecastPeriod
+                        ? ` · ${predictionsQuery.data.forecastPeriod}`
+                        : ""}
+                      {" · Data Source: "}
+                      {predictionsQuery.data?.source ??
+                        "AI historical estimate"}
                     </p>
                   </div>
                   <StatusBadge status={advice.action} />

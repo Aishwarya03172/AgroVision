@@ -18,15 +18,19 @@ export type DiseaseRiskPrediction = {
 };
 
 export type MarketForecastPrediction = {
+  crop?: string;
+  cropName?: string;
+  location?: string;
   currentPrice: number;
   forecastPrice: number;
-  trend: "UP" | "DOWN" | "FLAT" | string;
+  trend: "UP" | "DOWN" | "FLAT" | "STABLE" | string;
   confidence: number;
   recommendation: string;
   unit?: string;
   currency?: string;
   action?: string;
-  cropName?: string;
+  forecastPeriod?: string;
+  source?: string;
 };
 
 export type FarmHealthScore = {

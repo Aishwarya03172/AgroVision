@@ -210,6 +210,8 @@ export type MarketPredictions = {
     suggestedWindow: string;
   };
   source: string;
+  forecastPeriod?: string;
+  location?: string;
 };
 
 export type Scheme = {

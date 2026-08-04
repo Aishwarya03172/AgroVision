@@ -5,6 +5,7 @@ export const CACHE_TTL = {
   WEATHER_CURRENT: 10 * 60, // 10 minutes
   WEATHER_FORECAST: 30 * 60, // 30 minutes
   MARKET_PRICES: 30 * 60, // 30 minutes
+  MARKET_FORECAST: 30 * 60, // 30 minutes
   GOVERNMENT_SCHEMES: 60 * 60, // 1 hour
   ANALYTICS_DASHBOARD: 5 * 60, // 5 minutes
 } as const;
@@ -14,6 +15,8 @@ export const CACHE_KEYS = {
   weatherForecast: (farmId: string) => `agrovision:weather:forecast:${farmId}`,
   marketPrices: (cropName: string, state = "all", limit = 20) =>
     `agrovision:market:prices:${cropName.toLowerCase()}:${state.toLowerCase()}:${limit}`,
+  marketForecast: (cropName: string, location = "all") =>
+    `agrovision:market:forecast:${cropName.toLowerCase()}:${location.toLowerCase()}`,
   governmentSchemes: (parts: {
     search?: string;
     state?: string;

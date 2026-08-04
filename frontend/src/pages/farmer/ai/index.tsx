@@ -438,9 +438,19 @@ function MarketSection({
 
   const trendTone = useMemo(() => {
     if (!result) return "neutral" as const;
-    if (result.trend === "UP") return "success" as const;
-    if (result.trend === "DOWN") return "danger" as const;
+    const trend = result.trend?.toUpperCase();
+    if (trend === "UP") return "success" as const;
+    if (trend === "DOWN") return "danger" as const;
     return "neutral" as const;
+  }, [result]);
+
+  const trendLabel = useMemo(() => {
+    if (!result?.trend) return "—";
+    const t = result.trend.toUpperCase();
+    if (t === "FLAT" || t === "STABLE") return "Stable";
+    if (t === "UP") return "Up";
+    if (t === "DOWN") return "Down";
+    return result.trend;
   }, [result]);
 
   return (
@@ -464,7 +474,7 @@ function MarketSection({
                 const data = await predict.mutateAsync({ farmId, cropId });
                 setResult(data);
               } catch {
-                setResult(null);
+                // Backend should always return a forecast; keep prior result if any.
               }
             }}
           >
@@ -478,38 +488,47 @@ function MarketSection({
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-16 w-full" />
           </div>
-        ) : predict.isError ? (
-          <ErrorBanner
-            message={apiErrorMessage(predict.error, "Market forecast failed")}
-          />
         ) : !result ? (
           <p className="text-sm text-slate-500">
             Run Forecast to load current vs predicted prices.
           </p>
         ) : (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <Metric
-                label="Current"
-                value={`₹${formatNumber(result.currentPrice, 0)}`}
+                label="Crop"
+                value={result.crop || result.cropName || "—"}
               />
               <Metric
-                label="Forecast"
-                value={`₹${formatNumber(result.forecastPrice, 0)}`}
+                label="Current Price"
+                value={`₹${formatNumber(result.currentPrice, 0)} / quintal`}
               />
               <Metric
                 label="Trend"
-                value={result.trend}
-                badge={<Badge tone={trendTone}>{result.trend}</Badge>}
+                value={trendLabel}
+                badge={<Badge tone={trendTone}>{trendLabel}</Badge>}
               />
               <Metric
                 label="Confidence"
                 value={`${formatNumber(result.confidence, 0)}%`}
               />
+              <Metric
+                label="Forecast Period"
+                value={result.forecastPeriod || "30 days"}
+              />
+              <Metric
+                label="Data Source"
+                value={result.source || "AI historical estimate"}
+              />
             </div>
-            <p className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
-              {result.recommendation}
-            </p>
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+              <p className="text-xs font-medium uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+                Recommendation
+              </p>
+              <p className="mt-1 text-sm text-emerald-900 dark:text-emerald-200">
+                {result.recommendation}
+              </p>
+            </div>
           </div>
         )}
       </CardContent>

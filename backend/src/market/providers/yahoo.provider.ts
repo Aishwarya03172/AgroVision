@@ -61,13 +61,30 @@ const CROP_SYMBOLS: Record<
 
 export const SUPPORTED_REFERENCE_CROPS = Object.keys(CROP_SYMBOLS);
 
+const FETCH_TIMEOUT_MS = 8_000;
+
 function normalizeCrop(cropName: string) {
   return cropName.trim().toLowerCase();
 }
 
+async function fetchWithTimeout(url: string, init?: RequestInit) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new AppError(504, "Yahoo Finance request timed out");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchUsdInr(): Promise<number> {
   try {
-    const fxRes = await fetch(
+    const fxRes = await fetchWithTimeout(
       "https://api.frankfurter.app/latest?from=USD&to=INR",
       { headers: { Accept: "application/json" } }
     );
@@ -79,10 +96,13 @@ async function fetchUsdInr(): Promise<number> {
     // fall through to Yahoo INR=X
   }
 
-  const yahooFx = await fetch(
+  const yahooFx = await fetchWithTimeout(
     "https://query1.finance.yahoo.com/v8/finance/chart/INR=X?interval=1d&range=5d",
     { headers: { Accept: "application/json", "User-Agent": "AgroVisionAI/1.0" } }
   );
+  if (yahooFx.status === 429) {
+    throw new AppError(429, "Yahoo Finance rate limited");
+  }
   if (!yahooFx.ok) {
     throw new AppError(502, "Failed to fetch USD/INR exchange rate");
   }
@@ -121,7 +141,7 @@ export const yahooCommodityProvider = {
 
     const [usdInr, chartRes] = await Promise.all([
       fetchUsdInr(),
-      fetch(
+      fetchWithTimeout(
         `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
           config.symbol
         )}?interval=1d&range=${encodeURIComponent(range)}`,
@@ -134,6 +154,9 @@ export const yahooCommodityProvider = {
       ),
     ]);
 
+    if (chartRes.status === 429) {
+      throw new AppError(429, "Yahoo Finance rate limited");
+    }
     if (!chartRes.ok) {
       throw new AppError(502, `Yahoo Finance request failed (${chartRes.status})`);
     }

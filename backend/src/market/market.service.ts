@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "../config/database";
 import { AppError } from "../utils/app-error";
+import { logger } from "../utils/logger";
 import type { AuthUser } from "../types/auth";
 import { detectSeason } from "../ai/recommendation.service";
 import { geminiService } from "../ai/gemini.service";
@@ -10,6 +11,11 @@ import {
   SUPPORTED_REFERENCE_CROPS,
   yahooCommodityProvider,
 } from "./providers/yahoo.provider";
+import {
+  buildFallbackForecast,
+  buildFallbackHistorySeries,
+} from "./fallback-market.model";
+import { marketMemoryCache } from "./market-memory-cache";
 import {
   CACHE_KEYS,
   CACHE_TTL,
@@ -111,35 +117,87 @@ async function persistSnapshots(
   return saved;
 }
 
+async function fallbackSnapshots(cropName: string) {
+  const rows = buildFallbackHistorySeries(cropName, 30);
+  // Do not persist estimates into market_prices — return in-memory rows only.
+  return rows.map((row, index) => ({
+    id: `fallback-${normalizeId(cropName)}-${index}`,
+    ...row,
+    createdAt: row.recordedAt,
+    updatedAt: row.recordedAt,
+  }));
+}
+
+function normalizeId(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, "-");
+}
+
 async function refreshFromProvider(cropName: string, state?: string) {
   if (agmarknetProvider.isConfigured()) {
-    const live = await agmarknetProvider.fetchPrices({
-      cropName,
-      state,
-      limit: 40,
-    });
-    if (!live.length) {
-      throw new AppError(
-        404,
-        `No Agmarknet prices found for "${cropName}"${state ? ` in ${state}` : ""}`
+    try {
+      const live = await agmarknetProvider.fetchPrices({
+        cropName,
+        state,
+        limit: 40,
+      });
+      if (live.length) {
+        const saved = await persistSnapshots(live);
+        await cacheService.invalidateMarketPrices(cropName);
+        return saved;
+      }
+      logger.warn(
+        { cropName, state },
+        "Agmarknet returned no prices, trying Yahoo / fallback"
+      );
+    } catch (error) {
+      logger.warn(
+        {
+          cropName,
+          err: error instanceof Error ? error.message : error,
+        },
+        "Agmarknet unavailable, trying Yahoo / fallback"
       );
     }
-    const saved = await persistSnapshots(live);
-    await cacheService.invalidateMarketPrices(cropName);
-    return saved;
   }
 
   if (yahooCommodityProvider.supports(cropName)) {
-    const history = await yahooCommodityProvider.fetchHistory(cropName, "1mo");
-    const saved = await persistSnapshots(history);
-    await cacheService.invalidateMarketPrices(cropName);
-    return saved;
+    try {
+      const history = await yahooCommodityProvider.fetchHistory(cropName, "1mo");
+      const saved = await persistSnapshots(history);
+      await cacheService.invalidateMarketPrices(cropName);
+      return saved;
+    } catch (error) {
+      logger.warn(
+        {
+          cropName,
+          err: error instanceof Error ? error.message : error,
+          status: error instanceof AppError ? error.statusCode : undefined,
+        },
+        "Yahoo Finance unavailable, using fallback market prediction"
+      );
+      return fallbackSnapshots(cropName);
+    }
   }
 
-  throw new AppError(
-    503,
-    `Live market feed unavailable for "${cropName}". Set MARKET_API_KEY (data.gov.in Agmarknet) or choose: ${SUPPORTED_REFERENCE_CROPS.join(", ")}`
+  logger.warn(
+    {
+      cropName,
+      supported: SUPPORTED_REFERENCE_CROPS,
+    },
+    "Yahoo Finance unavailable, using fallback market prediction"
   );
+  return fallbackSnapshots(cropName);
+}
+
+async function getCachedForecast<T>(key: string): Promise<T | null> {
+  const memory = marketMemoryCache.get<T>(key);
+  if (memory) return memory;
+  return cacheService.get<T>(key);
+}
+
+async function setCachedForecast<T>(key: string, value: T) {
+  marketMemoryCache.set(key, value, CACHE_TTL.MARKET_FORECAST);
+  await cacheService.set(key, value, CACHE_TTL.MARKET_FORECAST);
 }
 
 const adviceSchema = z.object({
@@ -154,13 +212,41 @@ const adviceSchema = z.object({
 
 export type MarketAdvice = z.infer<typeof adviceSchema>;
 
+function heuristicAdvice(input: {
+  cropName: string;
+  trend: "UP" | "DOWN" | "FLAT" | "STABLE";
+  changePct: number;
+  avgCurrent: number;
+}): MarketAdvice {
+  const stable = input.trend === "FLAT" || input.trend === "STABLE";
+  const action = input.trend === "UP"
+    ? "SELL_PARTIAL"
+    : input.trend === "DOWN"
+      ? "HOLD"
+      : "WAIT";
+  return {
+    action,
+    confidence: stable ? 72 : 70,
+    summary: stable
+      ? "Monitor market before selling"
+      : input.trend === "UP"
+        ? "Prices are firm — consider staggered selling"
+        : "Soft outlook — hold if storage allows",
+    rationale: `Based on a ${input.changePct.toFixed(1)}% move over ~30 days around ₹${input.avgCurrent.toFixed(0)}/quintal for ${input.cropName}.`,
+    priceOutlook: stable
+      ? "Near-term prices expected to stay range-bound."
+      : input.trend === "UP"
+        ? "Mild upside bias over the next few weeks."
+        : "Mild downside pressure possible near term.",
+    risks: "Weather shocks, festival demand shifts, and local arrivals can move mandi prices quickly.",
+    suggestedWindow: "Review again within 7–14 days before committing full volume.",
+  };
+}
+
 export const marketService = {
   supportedCrops() {
-    return agmarknetProvider.isConfigured()
-      ? [...DEFAULT_CROPS]
-      : DEFAULT_CROPS.filter((crop) =>
-          yahooCommodityProvider.supports(crop)
-        );
+    // Always expose common crops — fallback model covers unsupported Yahoo symbols.
+    return [...DEFAULT_CROPS];
   },
 
   async getPrices(input: {
@@ -173,7 +259,7 @@ export const marketService = {
     const limit = input.limit ?? 20;
     const cacheKey = CACHE_KEYS.marketPrices(cropName, state, limit);
 
-    const cached = await cacheService.get<
+    const cached = await getCachedForecast<
       Awaited<ReturnType<typeof refreshFromProvider>>
     >(cacheKey);
     if (cached) return cached;
@@ -198,7 +284,7 @@ export const marketService = {
       ? current
       : refreshed.slice(-Math.min(refreshed.length, limit));
 
-    await cacheService.set(cacheKey, result, CACHE_TTL.MARKET_PRICES);
+    await setCachedForecast(cacheKey, result);
     return result;
   },
 
@@ -223,23 +309,34 @@ export const marketService = {
       orderBy: { recordedAt: "asc" },
     });
 
+    let usedFallback = false;
     if (rows.length < 5 || input.refresh) {
-      await refreshFromProvider(cropName);
-      rows = await prisma.marketPrice.findMany({
-        where: {
-          cropName: { equals: cropName, mode: "insensitive" },
-          recordedAt: { gte: since },
-          ...(input.market
-            ? { market: { equals: input.market, mode: "insensitive" } }
-            : {}),
-        },
-        orderBy: { recordedAt: "asc" },
-      });
+      const refreshed = await refreshFromProvider(cropName);
+      if (refreshed.some((r) => r.source === "ai-historical-estimate")) {
+        usedFallback = true;
+        rows = refreshed.filter((r) => r.recordedAt >= since) as typeof rows;
+      } else {
+        rows = await prisma.marketPrice.findMany({
+          where: {
+            cropName: { equals: cropName, mode: "insensitive" },
+            recordedAt: { gte: since },
+            ...(input.market
+              ? { market: { equals: input.market, mode: "insensitive" } }
+              : {}),
+          },
+          orderBy: { recordedAt: "asc" },
+        });
+      }
     }
 
     if (!rows.length) {
-      throw new AppError(404, `No historical prices for "${cropName}"`);
+      usedFallback = true;
+      rows = (await fallbackSnapshots(cropName)).filter(
+        (r) => r.recordedAt >= since
+      ) as typeof rows;
     }
+
+    void usedFallback;
 
     // Aggregate by day (avg modal) for chart stability when many mandis
     const byDay = new Map<
@@ -311,29 +408,76 @@ export const marketService = {
   }) {
     const cropName = input.cropName?.trim() || "Wheat";
     const season = detectSeason();
+    const locationKey = input.farmId ?? "all";
+    const cacheKey = CACHE_KEYS.marketForecast(cropName, locationKey);
 
-    const [prices, history] = await Promise.all([
-      this.getPrices({ cropName, limit: 8 }),
-      this.getHistory({ cropName, days: 30 }),
-    ]);
+    type PredictionResult = {
+      cropName: string;
+      season: string;
+      generatedAt: string;
+      currentAveragePrice: number;
+      currency: string;
+      unit: string;
+      trend: "UP" | "DOWN" | "FLAT";
+      changePct: number;
+      prices: Awaited<ReturnType<typeof marketService.getPrices>>;
+      weather: {
+        temperatureC: number;
+        humidity: number;
+        rainfallMm: number;
+        condition: string;
+        farmName?: string;
+        location?: string;
+      } | null;
+      advice: MarketAdvice;
+      source: string;
+      forecastPeriod: string;
+      location: string;
+    };
 
-    if (!prices.length) {
-      throw new AppError(404, `No current prices for "${cropName}"`);
+    const cached = await getCachedForecast<PredictionResult>(cacheKey);
+    if (cached) return cached;
+
+    let prices: Awaited<ReturnType<typeof marketService.getPrices>> = [];
+    let history: Awaited<ReturnType<typeof marketService.getHistory>>;
+    try {
+      [prices, history] = await Promise.all([
+        this.getPrices({ cropName, limit: 8 }),
+        this.getHistory({ cropName, days: 30 }),
+      ]);
+    } catch (error) {
+      logger.warn(
+        {
+          cropName,
+          err: error instanceof Error ? error.message : error,
+        },
+        "Yahoo Finance unavailable, using fallback market prediction"
+      );
+      const fallback = buildFallbackForecast({ cropName });
+      history = {
+        cropName,
+        days: 30,
+        changePct: fallback.changePct,
+        trend:
+          fallback.trend === "STABLE"
+            ? ("FLAT" as const)
+            : (fallback.trend as "UP" | "DOWN"),
+        series: [],
+        points: [],
+      };
+      prices = [];
     }
 
-    const avgCurrent =
-      prices.reduce((sum, p) => sum + p.modalPrice, 0) / prices.length;
+    const usingEstimate =
+      !prices.length ||
+      prices[0]?.source === "ai-historical-estimate" ||
+      history.points[0]?.source === "ai-historical-estimate";
 
-    let weatherSummary:
-      | {
-          temperatureC: number;
-          humidity: number;
-          rainfallMm: number;
-          condition: string;
-          farmName?: string;
-          location?: string;
-        }
-      | null = null;
+    const avgCurrent = prices.length
+      ? prices.reduce((sum, p) => sum + p.modalPrice, 0) / prices.length
+      : buildFallbackForecast({ cropName }).currentPrice;
+
+    let weatherSummary: PredictionResult["weather"] = null;
 
     if (input.farmId) {
       try {
@@ -352,7 +496,6 @@ export const marketService = {
     }
 
     if (!weatherSummary) {
-      // Use latest stored weather record for any farm as environmental context
       const latestWeather = await prisma.weatherRecord.findFirst({
         orderBy: { recordedAt: "desc" },
         include: { farm: { select: { name: true, location: true } } },
@@ -369,7 +512,39 @@ export const marketService = {
       }
     }
 
-    const prompt = `You are an Indian agricultural market adviser helping a farmer decide when to sell.
+    let location = weatherSummary?.location?.trim() || "India";
+    if (location === "India" && input.farmId) {
+      const farm = await prisma.farm.findUnique({
+        where: { id: input.farmId },
+        select: { location: true },
+      });
+      location = farm?.location?.trim() || "India";
+    }
+
+    const historyTrend = history.trend as "UP" | "DOWN" | "FLAT";
+
+    let advice: MarketAdvice = heuristicAdvice({
+      cropName,
+      trend: historyTrend,
+      changePct: history.changePct,
+      avgCurrent,
+    });
+
+    if (usingEstimate) {
+      const estimate = buildFallbackForecast({ cropName, location });
+      advice = {
+        ...heuristicAdvice({
+          cropName,
+          trend: estimate.trend,
+          changePct: estimate.changePct,
+          avgCurrent: estimate.currentPrice,
+        }),
+        summary: estimate.recommendation,
+        confidence: estimate.confidence,
+      };
+    } else {
+      try {
+        const prompt = `You are an Indian agricultural market adviser helping a farmer decide when to sell.
 
 Return ONLY valid JSON:
 {
@@ -386,24 +561,24 @@ Crop: ${cropName}
 Season: ${season}
 Current average modal price: ₹${avgCurrent.toFixed(2)} / quintal
 Latest mandi samples: ${prices
-      .slice(0, 5)
-      .map(
-        (p) =>
-          `${p.market}${p.state ? `, ${p.state}` : ""} @ ₹${p.modalPrice} (${p.source})`
-      )
-      .join("; ")}
+          .slice(0, 5)
+          .map(
+            (p) =>
+              `${p.market}${p.state ? `, ${p.state}` : ""} @ ₹${p.modalPrice} (${p.source})`
+          )
+          .join("; ")}
 Historical trend (${history.days}d): ${history.trend} (${history.changePct}%)
 Recent daily modals: ${history.series
-      .slice(-10)
-      .map((s) => `${s.date}:₹${s.modalPrice}`)
-      .join(", ")}
+          .slice(-10)
+          .map((s) => `${s.date}:₹${s.modalPrice}`)
+          .join(", ")}
 Weather context: ${
-      weatherSummary
-        ? `${weatherSummary.condition}, ${weatherSummary.temperatureC}°C, humidity ${weatherSummary.humidity}%, rain ${weatherSummary.rainfallMm}mm${
-            weatherSummary.location ? ` @ ${weatherSummary.location}` : ""
-          }`
-        : "unavailable"
-    }
+          weatherSummary
+            ? `${weatherSummary.condition}, ${weatherSummary.temperatureC}°C, humidity ${weatherSummary.humidity}%, rain ${weatherSummary.rainfallMm}mm${
+                weatherSummary.location ? ` @ ${weatherSummary.location}` : ""
+              }`
+            : "unavailable"
+        }
 
 Rules:
 - Be practical for Indian small/medium farmers.
@@ -411,30 +586,47 @@ Rules:
 - Consider harvest season pressure and weather disruption risk.
 - JSON only.`;
 
-    const raw = await geminiService.generateJson<unknown>(prompt);
-    const parsed = adviceSchema.safeParse(raw);
-    if (!parsed.success) {
-      throw new AppError(
-        502,
-        `Gemini market advice JSON was invalid: ${parsed.error.errors
-          .map((e) => e.message)
-          .join(", ")}`
-      );
+        const raw = await geminiService.generateJson<unknown>(prompt);
+        const parsed = adviceSchema.safeParse(raw);
+        if (parsed.success) {
+          advice = parsed.data;
+        } else {
+          logger.warn("Gemini market advice invalid — using heuristic advice");
+        }
+      } catch (error) {
+        logger.warn(
+          { err: error instanceof Error ? error.message : error },
+          "Gemini market advice unavailable — using heuristic advice"
+        );
+      }
     }
 
-    return {
+    const source = usingEstimate
+      ? "AI historical estimate"
+      : prices[0]?.source === "yahoo-finance"
+        ? "yahoo-finance"
+        : prices[0]?.source ?? "live-market";
+
+    const result: PredictionResult = {
       cropName,
       season,
       generatedAt: new Date().toISOString(),
       currentAveragePrice: Number(avgCurrent.toFixed(2)),
       currency: "INR",
       unit: "INR/quintal",
-      trend: history.trend,
+      trend: historyTrend,
       changePct: history.changePct,
-      prices: prices.slice(0, 8),
+      prices: prices.length
+        ? prices.slice(0, 8)
+        : ((await fallbackSnapshots(cropName)).slice(-8) as typeof prices),
       weather: weatherSummary,
-      advice: parsed.data,
-      source: prices[0]?.source ?? "unknown",
+      advice,
+      source,
+      forecastPeriod: "30 days",
+      location,
     };
+
+    await setCachedForecast(cacheKey, result);
+    return result;
   },
 };

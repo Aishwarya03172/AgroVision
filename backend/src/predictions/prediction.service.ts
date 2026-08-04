@@ -256,7 +256,7 @@ Weather: temp=${weather?.temperatureC ?? "n/a"} humidity=${weather?.humidity ?? 
       );
     }
 
-    const { crop } = await assertFarmCropAccess(
+    const { farm, crop } = await assertFarmCropAccess(
       parsed.data.farmId,
       parsed.data.cropId,
       user
@@ -274,16 +274,29 @@ Weather: temp=${weather?.temperatureC ?? "n/a"} humidity=${weather?.humidity ?? 
       (currentPrice * (1 + change / 100)).toFixed(2)
     );
 
+    const trend =
+      prediction.trend === "FLAT"
+        ? "STABLE"
+        : prediction.trend === "UP"
+          ? "UP"
+          : prediction.trend === "DOWN"
+            ? "DOWN"
+            : "STABLE";
+
     return {
+      crop: prediction.cropName || crop.name,
+      cropName: prediction.cropName || crop.name,
+      location: prediction.location || farm.location || "India",
       currentPrice,
       forecastPrice,
-      trend: prediction.trend,
+      unit: prediction.unit || "INR/quintal",
+      currency: prediction.currency || "INR",
+      trend,
       confidence: prediction.advice.confidence,
+      forecastPeriod: prediction.forecastPeriod || "30 days",
       recommendation: prediction.advice.summary,
-      unit: prediction.unit,
-      currency: prediction.currency,
+      source: prediction.source,
       action: prediction.advice.action,
-      cropName: prediction.cropName,
     };
   },
 
