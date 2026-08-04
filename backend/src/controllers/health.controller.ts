@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import { prisma } from "../config/database";
-import { redis } from "../config/redis";
+import { redis, redisEnabled } from "../config/redis";
 import { env } from "../config/env";
 
 const startedAt = Date.now();
@@ -21,6 +21,9 @@ async function checkDatabase() {
 }
 
 async function checkRedis() {
+  if (!redisEnabled) {
+    return { status: "skipped" as const, latencyMs: 0 };
+  }
   const start = Date.now();
   try {
     if (redis.status === "wait") {
@@ -73,7 +76,7 @@ export async function readyHandler(_req: Request, res: Response) {
   const [database, cache] = await Promise.all([checkDatabase(), checkRedis()]);
   const ready = database.status === "up";
   const status = ready
-    ? cache.status === "up"
+    ? cache.status === "up" || cache.status === "skipped"
       ? "ready"
       : "degraded"
     : "not_ready";

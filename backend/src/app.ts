@@ -37,10 +37,14 @@ export function createApp() {
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || env.CORS_ORIGINS.includes(origin)) {
+        // Non-browser clients (health checks, curl) send no Origin — allow them.
+        if (!origin) {
           return callback(null, true);
         }
-        logger.warn({ origin }, "CORS blocked origin");
+        if (env.CORS_ORIGINS.includes(origin)) {
+          return callback(null, true);
+        }
+        logger.warn({ origin, allowed: env.CORS_ORIGINS }, "CORS blocked origin");
         return callback(null, false);
       },
       credentials: true,

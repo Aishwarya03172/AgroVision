@@ -39,7 +39,22 @@ Cache is invalidated on related mutations (farm/crop/scheme/market/disease/irrig
     `.trim(),
   },
   servers: [
-    { url: `http://localhost:${env.PORT}${env.API_PREFIX}`, description: "Local" },
+    ...(env.PUBLIC_API_URL
+      ? [
+          {
+            url: `${env.PUBLIC_API_URL.replace(/\/$/, "")}${env.API_PREFIX}`,
+            description: "Deployed API",
+          },
+        ]
+      : []),
+    ...(env.NODE_ENV !== "production"
+      ? [
+          {
+            url: `http://127.0.0.1:${env.PORT}${env.API_PREFIX}`,
+            description: "Local",
+          },
+        ]
+      : []),
   ],
   components: {
     securitySchemes: {

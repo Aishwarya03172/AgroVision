@@ -58,7 +58,9 @@ export const uploadService = {
     const publicId = `local/${randomUUID()}${ext}`;
     const dest = path.join(LOCAL_UPLOAD_DIR, path.basename(publicId));
     await fs.copyFile(filePath, dest);
-    const url = `http://localhost:${env.PORT}/uploads/detections/${path.basename(dest)}`;
+    const base =
+      env.PUBLIC_API_URL?.replace(/\/$/, "") || `http://127.0.0.1:${env.PORT}`;
+    const url = `${base}/uploads/detections/${path.basename(dest)}`;
     return { url, publicId, provider: "local" };
   },
 

@@ -1,12 +1,19 @@
 node_modules
 dist
 coverage
-uploads
+# Only ignore runtime upload storage at repo root — not src/uploads/
+/uploads
 .env
 .env.*
+!.env.example
 *.log
 *.tsbuildinfo
 .git
 .DS_Store
-tests
+/tests
 vitest.config.ts
+**/*.test.ts
+**/*.spec.ts
+README.md
+.eslintrc*
+.eslintcache

@@ -4,11 +4,11 @@
 
 | Service | Platform | Notes |
 |---------|----------|-------|
-| Frontend | Vercel | Next.js 15 App Router |
-| Backend | Render | Node/Express Docker or native |
-| Database | Render PostgreSQL / managed PG | Prisma migrate deploy |
-| Redis | Render Redis / Upstash | Cache + jobs |
-| Media | Cloudinary | Disease image uploads |
+| Frontend | Vercel | Vite + React (`frontend/`) |
+| Backend | Render | Express + Prisma Docker (`backend/Dockerfile`) |
+| Database | Neon / Render PostgreSQL | `prisma migrate deploy` on boot |
+| Redis | Optional (Upstash / Render Redis) | Cache + distributed rate limits |
+| Media | Cloudinary | Disease image uploads (required in production) |
 
 ## Local (Docker Compose)
 
@@ -17,6 +17,7 @@ docker compose up --build
 ```
 
 Services:
+
 - `frontend` → http://localhost:3000
 - `backend` → http://localhost:4000
 - `postgres` → 5432
@@ -36,43 +37,64 @@ This API is **Express + Prisma** (Node), not Spring Boot. Do **not** set `SPRING
 
 Or use Blueprint: root [`render.yaml`](../render.yaml).
 
-> If you previously set `docker/backend.Dockerfile` and Render reports `lstat .../docker: no such file`, that path was never pushed to GitHub. Use `backend/Dockerfile` as above (now in this repo).
+> If you previously set `docker/backend.Dockerfile` and Render reports `lstat .../docker: no such file`, use `backend/Dockerfile` (Root Directory = `backend`).
 
 ### Required env vars
 
 ```
 NODE_ENV=production
+HOST=0.0.0.0
 API_PREFIX=/api/v1
-DATABASE_URL=<Neon PostgreSQL URL>
+DATABASE_URL=<PostgreSQL URL>
 JWT_SECRET=<32+ char secret>
-CORS_ORIGIN=<frontend URL>
-FRONTEND_URL=<frontend URL>
+CORS_ORIGIN=<frontend origin, e.g. https://your-app.vercel.app>
+FRONTEND_URL=<same frontend URL>
 TRUST_PROXY=true
+```
+
+Optional but recommended:
+
+```
+PUBLIC_API_URL=<https://your-api.onrender.com>
+REDIS_URL=<redis URL>
+GEMINI_API_KEY=
+WEATHER_API_KEY=
+CLOUDINARY_CLOUD_NAME=
+CLOUDINARY_API_KEY=
+CLOUDINARY_API_SECRET=
+MAIL_HOST=
+MAIL_PORT=
+MAIL_USERNAME=
+MAIL_PASSWORD=
+MAIL_FROM=
 ```
 
 Render sets `PORT` automatically — do not override it unless you know you need to.
 
-Optional: `REDIS_URL`, `GEMINI_API_KEY`, `WEATHER_API_KEY`, `CLOUDINARY_*`, `MAIL_*`.
+Leave `REDIS_URL` empty if you have no Redis; the API starts with in-memory rate limits and no cache.
 
 ### Native Node (no Docker)
 
 1. Root Directory: `backend`
 2. Build: `npm ci && npx prisma generate && npm run build`
-3. Start: `npx prisma migrate deploy && npm start`
+3. Start: `npm run start:prod`
 
 ## Frontend on Vercel
 
 1. Root directory: `frontend`
-2. Framework preset: Next.js
-3. Env: `NEXT_PUBLIC_API_URL=https://<api-host>/api/v1`
+2. Framework preset: Vite
+3. Env: `VITE_API_URL=https://<api-host>/api/v1`
 
-## CI
+## Health checks
 
-GitHub Actions (`.github/workflows/ci.yml`) runs lint/typecheck/tests on PRs.
+| Path | Purpose |
+|------|---------|
+| `/api/health` | Liveness (Render health check) — no DB required |
+| `/api/ready` | Readiness — PostgreSQL required; Redis optional |
 
 ## Secrets checklist
 
-- `DATABASE_URL`, `REDIS_URL`
-- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
-- `GEMINI_API_KEY`, `WEATHER_API_KEY`, `MARKET_API_KEY`
-- `CLOUDINARY_*`, `CORS_ORIGIN`
+- `DATABASE_URL`
+- `JWT_SECRET` (or `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`)
+- `CORS_ORIGIN`, `FRONTEND_URL`
+- Optional: `REDIS_URL`, `GEMINI_API_KEY`, `WEATHER_API_KEY`, `CLOUDINARY_*`, `MAIL_*`

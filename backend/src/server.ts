@@ -1,10 +1,14 @@
 import http from "http";
 import { env } from "./config/env";
-import { redis } from "./config/redis";
+import { redis, redisEnabled } from "./config/redis";
 import { prisma } from "./config/database";
 import { logger } from "./utils/logger";
 
 async function connectRedis() {
+  if (!redisEnabled) {
+    logger.info("Skipping Redis connect (REDIS_URL not set)");
+    return;
+  }
   try {
     await Promise.race([
       redis.connect(),
@@ -34,13 +38,14 @@ async function bootstrap() {
   server.headersTimeout = 66_000;
   server.requestTimeout = 120_000;
 
-  server.listen(env.PORT, () => {
+  server.listen(env.PORT, env.HOST, () => {
     logger.info(
       {
+        host: env.HOST,
         port: env.PORT,
         env: env.NODE_ENV,
         prefix: env.API_PREFIX,
-        redis: redis.status,
+        redis: redisEnabled ? redis.status : "disabled",
       },
       "AgroVision AI API listening"
     );

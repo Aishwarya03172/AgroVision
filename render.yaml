@@ -1,8 +1,9 @@
 # AgroVision AI — Render Blueprint (Express + Prisma)
 # https://render.com/docs/blueprint-spec
 #
-# After connecting the repo, set these in the dashboard (sync: false):
-#   DATABASE_URL, CORS_ORIGIN, FRONTEND_URL, and optional API keys.
+# Connect this repo in Render and set sync:false secrets in the dashboard:
+#   DATABASE_URL, CORS_ORIGIN, FRONTEND_URL, optional REDIS_URL / API keys.
+# Do not commit real secrets. Render injects PORT automatically.
 services:
   - type: web
     name: agrovision-api
@@ -15,9 +16,12 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: HOST
+        value: "0.0.0.0"
       - key: API_PREFIX
         value: /api/v1
-      # Render injects PORT automatically; do not hardcode it here.
+      - key: TRUST_PROXY
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
@@ -29,6 +33,8 @@ services:
       - key: CORS_ORIGIN
         sync: false
       - key: FRONTEND_URL
+        sync: false
+      - key: PUBLIC_API_URL
         sync: false
       - key: REDIS_URL
         sync: false
@@ -52,5 +58,3 @@ services:
         sync: false
       - key: MAIL_FROM
         sync: false
-      - key: TRUST_PROXY
-        value: "true"

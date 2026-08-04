@@ -7,16 +7,23 @@ const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     PORT: z.coerce.number().default(4000),
+    HOST: z.string().default("0.0.0.0"),
     API_PREFIX: z.string().default("/api/v1"),
     DATABASE_URL: z.string().min(1),
-    REDIS_URL: z.string().default("redis://localhost:6379"),
+    /** Empty string disables Redis (recommended on free Render without a Redis add-on). */
+    REDIS_URL: z
+      .string()
+      .optional()
+      .transform((v) => (v ?? "").trim()),
     JWT_SECRET: z.string().min(32).optional(),
     JWT_ACCESS_SECRET: z.string().min(32).optional(),
     JWT_REFRESH_SECRET: z.string().min(32).optional(),
     JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
     JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
-    CORS_ORIGIN: z.string().default("http://localhost:3000"),
-    FRONTEND_URL: z.string().default("http://localhost:3000"),
+    CORS_ORIGIN: z.string().optional(),
+    FRONTEND_URL: z.string().optional(),
+    /** Public base URL of this API (no path), e.g. https://api.example.com */
+    PUBLIC_API_URL: z.string().optional(),
     MAIL_HOST: z.string().optional(),
     MAIL_PORT: z.coerce.number().optional(),
     MAIL_USERNAME: z.string().optional(),
@@ -51,19 +58,47 @@ const envSchema = z
         path: ["JWT_SECRET"],
       });
     }
+    if (data.NODE_ENV === "production") {
+      if (!data.CORS_ORIGIN?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "CORS_ORIGIN is required in production (your frontend origin)",
+          path: ["CORS_ORIGIN"],
+        });
+      }
+      if (!data.FRONTEND_URL?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "FRONTEND_URL is required in production",
+          path: ["FRONTEND_URL"],
+        });
+      }
+    }
   })
   .transform((data) => {
     const accessSecret = data.JWT_ACCESS_SECRET ?? data.JWT_SECRET!;
     const refreshSecret = data.JWT_REFRESH_SECRET ?? data.JWT_SECRET ?? accessSecret;
-    const corsOrigins = data.CORS_ORIGIN.split(",")
+    const isProd = data.NODE_ENV === "production";
+    const corsOrigin =
+      data.CORS_ORIGIN?.trim() || (isProd ? "" : "http://localhost:3000");
+    const frontendUrl =
+      data.FRONTEND_URL?.trim() || (isProd ? "" : "http://localhost:3000");
+    const redisUrl =
+      data.REDIS_URL || (isProd ? "" : "redis://localhost:6379");
+    const corsOrigins = corsOrigin
+      .split(",")
       .map((o) => o.trim())
       .filter(Boolean);
     return {
       ...data,
+      REDIS_URL: redisUrl,
+      CORS_ORIGIN: corsOrigin,
+      FRONTEND_URL: frontendUrl,
       JWT_ACCESS_SECRET: accessSecret,
       JWT_REFRESH_SECRET: refreshSecret,
       JWT_SECRET: data.JWT_SECRET ?? accessSecret,
       CORS_ORIGINS: corsOrigins,
+      PUBLIC_API_URL: data.PUBLIC_API_URL?.trim() || undefined,
     };
   });
 
