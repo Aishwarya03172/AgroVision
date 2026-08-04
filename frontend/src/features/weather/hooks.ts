@@ -7,7 +7,9 @@ export function useCurrentWeather(farmId?: string) {
     queryKey: weatherKeys.current(farmId ?? "none"),
     queryFn: async () => (await weatherApi.current(farmId!)).data.data,
     enabled: Boolean(farmId),
-    staleTime: 5 * 60_000,
+    staleTime: 2 * 60_000,
+    // Refresh after fallback→live recovery without a hard reload.
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -16,7 +18,8 @@ export function useWeatherForecast(farmId?: string) {
     queryKey: weatherKeys.forecast(farmId ?? "none"),
     queryFn: async () => (await weatherApi.forecast(farmId!)).data.data,
     enabled: Boolean(farmId),
-    staleTime: 15 * 60_000,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: true,
   });
 }
 

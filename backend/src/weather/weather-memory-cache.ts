@@ -19,4 +19,18 @@ export const weatherMemoryCache = {
       expiresAt: Date.now() + ttlSeconds * 1000,
     });
   },
+
+  delete(key: string) {
+    store.delete(key);
+  },
+
+  clear() {
+    store.clear();
+  },
+
+  clearMatching(predicate: (key: string) => boolean) {
+    for (const key of [...store.keys()]) {
+      if (predicate(key)) store.delete(key);
+    }
+  },
 };

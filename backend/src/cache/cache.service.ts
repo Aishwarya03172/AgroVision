@@ -2,8 +2,10 @@ import { redis } from "../config/redis";
 import { logger } from "../utils/logger";
 
 export const CACHE_TTL = {
-  WEATHER_CURRENT: 10 * 60, // 10 minutes
-  WEATHER_FORECAST: 30 * 60, // 30 minutes
+  WEATHER_CURRENT: 10 * 60, // 10 minutes (live OpenWeather)
+  WEATHER_FORECAST: 30 * 60, // 30 minutes (live OpenWeather)
+  /** Short TTL so fallback does not block live data after the key recovers. */
+  WEATHER_FALLBACK: 45, // 45 seconds
   MARKET_PRICES: 30 * 60, // 30 minutes
   MARKET_FORECAST: 30 * 60, // 30 minutes
   GOVERNMENT_SCHEMES: 60 * 60, // 1 hour
@@ -171,6 +173,11 @@ export const cacheService = {
       this.delete(CACHE_KEYS.weatherForecast(farmId)),
       this.invalidateAnalytics(),
     ]);
+  },
+
+  /** Drop all weather cache entries (Redis). */
+  async invalidateAllWeather() {
+    await this.clearPattern("agrovision:weather:*");
   },
 
   async invalidateCrops() {

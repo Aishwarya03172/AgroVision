@@ -63,9 +63,12 @@ export function WeatherWidget({
                   ? ` · feels ${formatNumber(weather.feelsLikeC, 1)}°C`
                   : ""}
               </p>
-              {weather.source && weather.source !== "openweather" ? (
+              {weather.source ? (
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Data source: {weather.source}
+                  {weather.source === "openweather" ||
+                  weather.source.startsWith("openweather")
+                    ? "source: openweather"
+                    : `Data source: ${weather.source}`}
                 </p>
               ) : null}
             </div>
