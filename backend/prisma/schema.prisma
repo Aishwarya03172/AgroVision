@@ -1,0 +1,273 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  FARMER
+  AGRONOMIST
+  VIEWER
+}
+
+enum SoilType {
+  ALLUVIAL
+  BLACK
+  RED
+  LATERITE
+  SANDY
+  LOAMY
+  CLAYEY
+  OTHER
+}
+
+enum CropSeason {
+  KHARIF
+  RABI
+  ZAID
+  PERENNIAL
+  OTHER
+}
+
+enum CropStatus {
+  PLANTED
+  GROWING
+  HARVESTED
+  FAILED
+}
+
+enum IrrigationStatus {
+  SCHEDULED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id                 String               @id @default(cuid())
+  email              String               @unique
+  passwordHash       String
+  firstName          String
+  lastName           String
+  role               Role                 @default(FARMER)
+  avatarUrl          String?
+  isActive           Boolean              @default(true)
+  farms              Farm[]
+  refreshTokens      RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  recommendations    Recommendation[]
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  @@index([role, isActive])
+  @@index([isActive])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id         String   @id @default(cuid())
+  token      String   @unique
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiryDate DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiryDate])
+  @@map("password_reset_tokens")
+}
+
+model Farm {
+  id              String                @id @default(cuid())
+  name            String
+  location        String
+  latitude        Float?
+  longitude       Float?
+  areaAcres       Float
+  soilType        SoilType              @default(OTHER)
+  ownerId         String
+  owner           User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  crops           Crop[]
+  irrigations     IrrigationSchedule[]
+  weatherRecords  WeatherRecord[]
+  recommendations Recommendation[]
+  detections      DiseaseDetection[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([ownerId])
+  @@map("farms")
+}
+
+model Crop {
+  id                  String                @id @default(cuid())
+  farmId              String
+  farm                Farm                  @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  name                String
+  season              CropSeason            @default(OTHER)
+  plantingDate        DateTime
+  expectedHarvestDate DateTime?
+  status              CropStatus            @default(PLANTED)
+  detections          DiseaseDetection[]
+  irrigations         IrrigationSchedule[]
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  @@index([farmId])
+  @@index([status])
+  @@index([farmId, status])
+  @@index([name])
+  @@map("crops")
+}
+
+model WeatherRecord {
+  id              String   @id @default(cuid())
+  farmId          String?
+  farm            Farm?    @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  latitude        Float
+  longitude       Float
+  recordedAt      DateTime
+  temperatureC    Float
+  feelsLikeC      Float?
+  humidity        Float
+  windSpeedMs     Float
+  rainfallMm      Float    @default(0)
+  rainProbability Float?
+  condition       String
+  conditionCode   String?
+  pressureHpa     Float?
+  icon            String?
+  source          String   @default("openweather")
+  rawJson         Json?
+  createdAt       DateTime @default(now())
+
+  @@index([farmId, recordedAt])
+  @@index([recordedAt])
+  @@map("weather_records")
+}
+
+model DiseaseDetection {
+  id                 String   @id @default(cuid())
+  farmId             String
+  farm               Farm     @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  cropId             String
+  crop               Crop     @relation(fields: [cropId], references: [id], onDelete: Cascade)
+  imageUrl           String
+  diseaseName        String
+  confidence         Float
+  symptoms           String
+  organicTreatment   String
+  chemicalTreatment  String
+  prevention         String
+  rawResponse        Json
+  createdAt          DateTime @default(now())
+
+  @@index([farmId, createdAt])
+  @@index([cropId])
+  @@index([createdAt])
+  @@index([confidence])
+  @@map("disease_detections")
+}
+
+model IrrigationSchedule {
+  id               String           @id @default(cuid())
+  farmId           String
+  farm             Farm             @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  cropId           String?
+  crop             Crop?            @relation(fields: [cropId], references: [id], onDelete: SetNull)
+  scheduledAt      DateTime
+  durationMin      Int
+  waterLiters      Float?
+  status           IrrigationStatus @default(SCHEDULED)
+  notes            String?
+  recommendation   String?
+  completedAt      DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@index([farmId])
+  @@index([cropId])
+  @@index([status, scheduledAt])
+  @@index([farmId, status])
+  @@index([scheduledAt])
+  @@map("irrigation_schedules")
+}
+
+model Scheme {
+  id                 String   @id @default(cuid())
+  title              String
+  description        String
+  category           String
+  state              String   @default("All India")
+  eligibility        String
+  benefits           String
+  requiredDocuments  String[]
+  officialUrl        String?
+  lastUpdated        DateTime @default(now())
+  createdAt          DateTime @default(now())
+
+  @@index([state])
+  @@index([category])
+  @@index([title])
+  @@index([lastUpdated])
+  @@index([category, state])
+  @@map("schemes")
+}
+
+model Recommendation {
+  id        String   @id @default(cuid())
+  farmId    String
+  farm      Farm     @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  farmerId  String
+  farmer    User     @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+  prompt    String
+  response  Json
+  season    String?
+  createdAt DateTime @default(now())
+
+  @@index([farmId])
+  @@index([farmerId, createdAt])
+  @@map("recommendations")
+}
+
+model MarketPrice {
+  id         String   @id @default(cuid())
+  cropName   String
+  market     String
+  state      String?
+  district   String?
+  variety    String?
+  minPrice   Float?
+  maxPrice   Float?
+  modalPrice Float
+  unit       String   @default("INR/quintal")
+  currency   String   @default("INR")
+  recordedAt DateTime
+  source     String
+  rawJson    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([cropName, recordedAt])
+  @@index([market, recordedAt])
+  @@index([source, recordedAt])
+  @@index([cropName, state, recordedAt])
+  @@unique([cropName, market, recordedAt, source])
+  @@map("market_prices")
+}
